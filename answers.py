@@ -43,8 +43,9 @@ from pathlib import Path
 
 import numpy as np
 import requests
-from pypdf import PdfReader
 from sentence_transformers import SentenceTransformer
+from rag.chunking import chunk_text
+from rag.loading import read_file
 
 OLLAMA_URL = "http://localhost:11434/api/chat"
 DOCUMENT_EXTENSIONS = {".pdf", ".txt", ".md"}
@@ -71,27 +72,6 @@ STOPWORDS = {
 # Superscripts to plain digits, so 'R²' in the PDF matches 'R2' in the answer.
 SUPERSCRIPTS = {"²": "2", "³": "3", "¹": "1", "⁰": "0"}
 
-
-# ---------- Pipeline (same functions as app.py) ----------
-def read_file(path):
-    if path.lower().endswith(".pdf"):
-        return "\n".join((p.extract_text() or "") for p in PdfReader(path).pages)
-    with open(path, encoding="utf-8", errors="ignore") as f:
-        return f.read()
-
-
-def chunk_text(text, size, overlap):
-    words = text.split()
-    step = max(int(size) - int(overlap), 1)
-    chunks = []
-    for i in range(0, len(words), step):
-        piece = words[i:i + int(size)]
-        if piece:
-            chunks.append(" ".join(piece))
-    for i, text in enumerate(chunks[:5]):
-        print(f"\n--- CHUNK {i} ---")
-        print(text)
-    return chunks
 
 
 def collect_documents(items):
