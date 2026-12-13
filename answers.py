@@ -34,7 +34,6 @@ Requirements: pypdf, sentence-transformers, numpy, requests. Ollama with
 import argparse
 import csv
 import json
-import re
 import sys
 from collections import defaultdict
 from datetime import datetime, timezone
@@ -42,34 +41,15 @@ from pathlib import Path
 
 import requests
 from sentence_transformers import SentenceTransformer
+
 from rag.chunking import chunk_text
+from rag.evaluation import compute_metrics, extract_anchors, normalize, rank_of_gold
 from rag.loading import read_file
 from rag.retrieval import build_bm25, fuse_ranks, retrieve_bm25, retrieve_dense
 
 OLLAMA_URL = "http://localhost:11434/api/chat"
 DOCUMENT_EXTENSIONS = {".pdf", ".txt", ".md"}
 
-# Common words that say nothing about WHERE an answer lives.
-STOPWORDS = {
-    "the", "a", "an", "and", "or", "of", "to", "in", "on", "for", "with",
-    "was", "were", "is", "are", "be", "been", "being", "by", "as", "at",
-    "from", "that", "this", "these", "those", "not", "only", "than", "then",
-    "when", "where", "which", "while", "so", "such", "both", "each", "more",
-    "most", "other", "some", "any", "all", "into", "over", "under",
-    "between", "during", "after", "before", "above", "below", "up", "down",
-    "out", "off", "again", "further", "once", "here", "there", "its", "it",
-    "they", "them", "their", "we", "our", "you", "your", "he", "she", "his",
-    "her", "do", "does", "did", "have", "has", "had", "will", "would", "can",
-    "could", "should", "may", "might", "must", "also", "however", "therefore",
-    "instead", "across", "within", "without", "per", "via", "one", "two",
-    "three", "four", "five", "using", "used", "use", "based", "data",
-    "dataset", "datasets", "model", "models", "thesis", "article",
-    "articles", "results", "result", "value", "values", "table", "section",
-    "chapter", "test", "training", "validation", "the",
-}
-
-# Superscripts to plain digits, so 'R²' in the PDF matches 'R2' in the answer.
-SUPERSCRIPTS = {"²": "2", "³": "3", "¹": "1", "⁰": "0"}
 
 # ---------- Documents and index ----------
 def collect_documents(items):
@@ -98,48 +78,6 @@ def build_index(paths, size, overlap, embedder):
     # Normalized copies of every chunk, for anchor matching.
     chunks_norm = [normalize(t) for _, t in chunks]
     return chunks, vectors, chunks_norm
-
-# ---------- Gold matching ----------
-def normalize(text):
-    """Lowercase, superscripts to digits, drop thousands separators:
-    '93,239' then matches '93239'-style text and 'R²' matches 'R2'."""
-    for sup, digit in SUPERSCRIPTS.items():
-        text = text.replace(sup, digit)
-    return text.lower().replace(",", "")
-
-
-def extract_anchors(ground_truth):
-    """Distinctive tokens of the expected answer: numbers, percentages,
-    capitalized terms, and long words that are not stopwords."""
-    anchors = set()
-    for tok in re.findall(r"[A-Za-z0-9][A-Za-z0-9'+%./-]*", ground_truth):
-        low = tok.lower()
-        if low in STOPWORDS:
-            continue
-        if any(c.isdigit() for c in tok) or tok[0].isupper() or len(low) >= 7:
-            anchors.add(normalize(tok))
-    return sorted(anchors)
-
-
-def anchor_in(anchor, chunk_norm):
-    """Whole-token match, so 'r2' does not fire inside '2016'."""
-    return re.search(r"(?<!\w)" + re.escape(anchor) + r"(?!\w)", chunk_norm) is not None
-
-
-def rank_of_gold(order, gold, chunks_norm):
-    """Rank (1-based) of the first chunk in `order` (a retriever's ranked
-    chunk indices) containing the gold signal, or None. `gold` is a snippet
-    string or a list of anchors."""
-    for rank, i in enumerate(order, start=1):
-        if isinstance(gold, str):  # verbatim snippet: exact match
-            if normalize(gold) in chunks_norm[i]:
-                return rank
-        else:  # anchors: at least half of them must appear
-            hits = sum(anchor_in(a, chunks_norm[i]) for a in gold)
-            if hits * 2 >= len(gold):
-                return rank
-    return None
-
 
 # ---------- Generation ----------
 def call_llm(prompt, model):
@@ -181,23 +119,17 @@ def print_metrics(scored, top_k):
     if not scored:
         print("\nNo scored questions (nothing answerable, or no anchors extracted).")
         return
-    ranks = [r["rank"] for r in scored]
-    n = len(ranks)
-    hit1 = sum(r == 1 for r in ranks) / n
-    hitk = sum(r is not None and r <= top_k for r in ranks) / n
-    mrr = sum(1 / r for r in ranks if r) / n
-    print(f"\n=== Retrieval ({n} scored questions) ===")
-    print(f"hit@1: {hit1:.0%}   hit@{top_k}: {hitk:.0%}   MRR: {mrr:.3f}")
+    metrics = compute_metrics([r["rank"] for r in scored], top_k)
+    print(f"\n=== Retrieval ({metrics['questions']} scored questions) ===")
+    print(f"hit@1: {metrics['hit@1']:.0%}   hit@{top_k}: {metrics[f'hit@{top_k}']:.0%}   MRR: {metrics['mrr']:.3f}")
     by_type = defaultdict(list)
     for r in scored:
         by_type[r["type"]].append(r["rank"])
     print("per question type:")
     for qtype, ranks in sorted(by_type.items()):
-        t = len(ranks)
-        tk = sum(r is not None and r <= top_k for r in ranks) / t
-        tm = sum(1 / r for r in ranks if r) / t
-        print(f"  {qtype:<20} n={t}   hit@{top_k}: {tk:.0%}   MRR: {tm:.3f}")
-    return {"questions": n, "hit@1": hit1, f"hit@{top_k}": hitk, "mrr": mrr}
+        m = compute_metrics(ranks, top_k)
+        print(f"  {qtype:<20} n={m['questions']}   hit@{top_k}: {m[f'hit@{top_k}']:.0%}   MRR: {m['mrr']:.3f}")
+    return metrics
 
 
 def append_history(json_path, entry):
