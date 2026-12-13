@@ -34,66 +34,24 @@ Requirements: pypdf, sentence-transformers, numpy, requests. Ollama with
 import argparse
 import csv
 import json
-import math
-import re
 import sys
 from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 
-import numpy as np
 import requests
-from pypdf import PdfReader
 from sentence_transformers import SentenceTransformer
+
+from rag.chunking import chunk_text
+from rag.evaluation import compute_metrics, extract_anchors, normalize, rank_of_gold
+from rag.loading import read_file
+from rag.retrieval import build_bm25, fuse_ranks, retrieve_bm25, retrieve_dense
 
 OLLAMA_URL = "http://localhost:11434/api/chat"
 DOCUMENT_EXTENSIONS = {".pdf", ".txt", ".md"}
 
-# Common words that say nothing about WHERE an answer lives.
-STOPWORDS = {
-    "the", "a", "an", "and", "or", "of", "to", "in", "on", "for", "with",
-    "was", "were", "is", "are", "be", "been", "being", "by", "as", "at",
-    "from", "that", "this", "these", "those", "not", "only", "than", "then",
-    "when", "where", "which", "while", "so", "such", "both", "each", "more",
-    "most", "other", "some", "any", "all", "into", "over", "under",
-    "between", "during", "after", "before", "above", "below", "up", "down",
-    "out", "off", "again", "further", "once", "here", "there", "its", "it",
-    "they", "them", "their", "we", "our", "you", "your", "he", "she", "his",
-    "her", "do", "does", "did", "have", "has", "had", "will", "would", "can",
-    "could", "should", "may", "might", "must", "also", "however", "therefore",
-    "instead", "across", "within", "without", "per", "via", "one", "two",
-    "three", "four", "five", "using", "used", "use", "based", "data",
-    "dataset", "datasets", "model", "models", "thesis", "article",
-    "articles", "results", "result", "value", "values", "table", "section",
-    "chapter", "test", "training", "validation", "the",
-}
 
-# Superscripts to plain digits, so 'R²' in the PDF matches 'R2' in the answer.
-SUPERSCRIPTS = {"²": "2", "³": "3", "¹": "1", "⁰": "0"}
-
-
-# ---------- Pipeline (same functions as app.py) ----------
-def read_file(path):
-    if path.lower().endswith(".pdf"):
-        return "\n".join((p.extract_text() or "") for p in PdfReader(path).pages)
-    with open(path, encoding="utf-8", errors="ignore") as f:
-        return f.read()
-
-
-def chunk_text(text, size, overlap):
-    words = text.split()
-    step = max(int(size) - int(overlap), 1)
-    chunks = []
-    for i in range(0, len(words), step):
-        piece = words[i:i + int(size)]
-        if piece:
-            chunks.append(" ".join(piece))
-    for i, text in enumerate(chunks[:5]):
-        print(f"\n--- CHUNK {i} ---")
-        print(text)
-    return chunks
-
-
+# ---------- Documents and index ----------
 def collect_documents(items):
     paths = []
     for item in items:
@@ -120,116 +78,6 @@ def build_index(paths, size, overlap, embedder):
     # Normalized copies of every chunk, for anchor matching.
     chunks_norm = [normalize(t) for _, t in chunks]
     return chunks, vectors, chunks_norm
-
-
-def retrieve(question, vectors, embedder, k, prefix=""):
-    """Indices of the k chunks with the highest cosine similarity.
-    `prefix` is prepended to the QUESTION before embedding (never to the
-    documents): bge-style models are trained to expect a query instruction
-    such as 'Represent this sentence for searching relevant passages: '."""
-    q_vec = embedder.encode([prefix + question], normalize_embeddings=True)[0]
-    scores = vectors @ q_vec
-    return np.argsort(-scores)[:k]
-
-
-# ---------- BM25 (lexical) retrieval ----------
-BM25_K1 = 1.5   # term-frequency saturation: the 10th repetition adds little
-BM25_B = 0.75   # length normalization: long chunks don't win by being long
-
-
-def bm25_tokenize(text):
-    """Lowercase word tokens, digits kept: '93,239' and 'CatBoost' both match."""
-    return re.findall(r"[a-z0-9]+", text.lower())
-
-
-def build_bm25(chunks):
-    """Pure-python BM25 index over all chunks: tokenized documents, inverse
-    document frequencies, and average document length. No extra dependency."""
-    doc_tokens = [bm25_tokenize(t) for _, t in chunks]
-    df = {}
-    for tokens in doc_tokens:
-        for term in set(tokens):
-            df[term] = df.get(term, 0) + 1
-    n_docs = len(doc_tokens)
-    idf = {t: math.log((n_docs - d + 0.5) / (d + 0.5) + 1.0) for t, d in df.items()}
-    avgdl = sum(len(t) for t in doc_tokens) / max(len(doc_tokens), 1)
-    return doc_tokens, idf, avgdl
-
-
-def retrieve_bm25(question, bm25_index, k):
-    """Indices of the k chunks with the highest BM25 score for the question.
-    BM25 rewards exact term matches, especially rare ones: '77,863',
-    'CatBoost', 'langdetect'. It cannot bridge vocabulary differences, which
-    is exactly what the dense retriever is good at."""
-    doc_tokens, idf, avgdl = bm25_index
-    q_terms = bm25_tokenize(question)
-    scores = []
-    for tokens in doc_tokens:
-        score, dl = 0.0, len(tokens)
-        for term in q_terms:
-            if term not in idf:
-                continue
-            tf = tokens.count(term)
-            score += idf[term] * tf * (BM25_K1 + 1) / (
-                tf + BM25_K1 * (1 - BM25_B + BM25_B * dl / avgdl))
-        scores.append(score)
-    return np.argsort(-np.array(scores))[:k]
-
-
-def fuse_ranks(dense_order, bm25_order, k, rrf_k=60):
-    """Reciprocal Rank Fusion: score(chunk) = sum of 1/(60 + rank) across both
-    retrievers. Merges two ranked lists without comparing raw scores (BM25
-    and cosine live on different scales). One retriever being very sure beats
-    two being lukewarm."""
-    fused = defaultdict(float)
-    for order in (dense_order, bm25_order):
-        for rank, i in enumerate(order, start=1):
-            fused[i] += 1.0 / (rrf_k + rank)
-    best = sorted(fused.items(), key=lambda item: -item[1])
-    return [i for i, _ in best[:k]]
-
-
-# ---------- Gold matching ----------
-def normalize(text):
-    """Lowercase, superscripts to digits, drop thousands separators:
-    '93,239' then matches '93239'-style text and 'R²' matches 'R2'."""
-    for sup, digit in SUPERSCRIPTS.items():
-        text = text.replace(sup, digit)
-    return text.lower().replace(",", "")
-
-
-def extract_anchors(ground_truth):
-    """Distinctive tokens of the expected answer: numbers, percentages,
-    capitalized terms, and long words that are not stopwords."""
-    anchors = set()
-    for tok in re.findall(r"[A-Za-z0-9][A-Za-z0-9'+%./-]*", ground_truth):
-        low = tok.lower()
-        if low in STOPWORDS:
-            continue
-        if any(c.isdigit() for c in tok) or tok[0].isupper() or len(low) >= 7:
-            anchors.add(normalize(tok))
-    return sorted(anchors)
-
-
-def anchor_in(anchor, chunk_norm):
-    """Whole-token match, so 'r2' does not fire inside '2016'."""
-    return re.search(r"(?<!\w)" + re.escape(anchor) + r"(?!\w)", chunk_norm) is not None
-
-
-def rank_of_gold(order, gold, chunks_norm):
-    """Rank (1-based) of the first chunk in `order` (a retriever's ranked
-    chunk indices) containing the gold signal, or None. `gold` is a snippet
-    string or a list of anchors."""
-    for rank, i in enumerate(order, start=1):
-        if isinstance(gold, str):  # verbatim snippet: exact match
-            if normalize(gold) in chunks_norm[i]:
-                return rank
-        else:  # anchors: at least half of them must appear
-            hits = sum(anchor_in(a, chunks_norm[i]) for a in gold)
-            if hits * 2 >= len(gold):
-                return rank
-    return None
-
 
 # ---------- Generation ----------
 def call_llm(prompt, model):
@@ -271,23 +119,17 @@ def print_metrics(scored, top_k):
     if not scored:
         print("\nNo scored questions (nothing answerable, or no anchors extracted).")
         return
-    ranks = [r["rank"] for r in scored]
-    n = len(ranks)
-    hit1 = sum(r == 1 for r in ranks) / n
-    hitk = sum(r is not None and r <= top_k for r in ranks) / n
-    mrr = sum(1 / r for r in ranks if r) / n
-    print(f"\n=== Retrieval ({n} scored questions) ===")
-    print(f"hit@1: {hit1:.0%}   hit@{top_k}: {hitk:.0%}   MRR: {mrr:.3f}")
+    metrics = compute_metrics([r["rank"] for r in scored], top_k)
+    print(f"\n=== Retrieval ({metrics['questions']} scored questions) ===")
+    print(f"hit@1: {metrics['hit@1']:.0%}   hit@{top_k}: {metrics[f'hit@{top_k}']:.0%}   MRR: {metrics['mrr']:.3f}")
     by_type = defaultdict(list)
     for r in scored:
         by_type[r["type"]].append(r["rank"])
     print("per question type:")
     for qtype, ranks in sorted(by_type.items()):
-        t = len(ranks)
-        tk = sum(r is not None and r <= top_k for r in ranks) / t
-        tm = sum(1 / r for r in ranks if r) / t
-        print(f"  {qtype:<20} n={t}   hit@{top_k}: {tk:.0%}   MRR: {tm:.3f}")
-    return {"questions": n, "hit@1": hit1, f"hit@{top_k}": hitk, "mrr": mrr}
+        m = compute_metrics(ranks, top_k)
+        print(f"  {qtype:<20} n={m['questions']}   hit@{top_k}: {m[f'hit@{top_k}']:.0%}   MRR: {m['mrr']:.3f}")
+    return metrics
 
 
 def append_history(json_path, entry):
@@ -344,7 +186,7 @@ def main():
 
     def get_order(question, depth=10):
         """Ranked chunk indices for a question, by the chosen retriever."""
-        dense = retrieve(question, vectors, embedder, depth, args.query_prefix)
+        dense, _ = retrieve_dense(question, vectors, embedder, depth, args.query_prefix)
         if args.retriever == "dense":
             return list(dense)
         lexical = retrieve_bm25(question, bm25_index, depth)

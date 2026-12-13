@@ -4,37 +4,19 @@ Learners upload documents, build the knowledge base, ask questions, and see
 exactly which chunks the retriever fetched and what answer the model produced.
 Everything runs locally: embeddings via sentence-transformers, answers via Ollama.
 """
-import numpy as np
 import requests
 import gradio as gr
-from pypdf import PdfReader
 from sentence_transformers import SentenceTransformer
+from rag.chunking import chunk_text
+from rag.loading import read_file
+from rag.retrieval import retrieve_dense
 
 OLLAMA_URL = "http://localhost:11434/api/chat"
 LLM_MODEL = "llama3.2:3b"  # change here if you pulled a different model
 
 embedder = SentenceTransformer("all-MiniLM-L6-v2")
 
-
 # ---------- Offline part: build the knowledge base ----------
-def read_file(path):
-    if path.lower().endswith(".pdf"):
-        return "\n".join((p.extract_text() or "") for p in PdfReader(path).pages)
-    with open(path, encoding="utf-8", errors="ignore") as f:
-        return f.read()
-
-
-def chunk_text(text, size, overlap):
-    words = text.split()
-    step = max(int(size) - int(overlap), 1)
-    chunks = []
-    for i in range(0, len(words), step):
-        piece = words[i:i + int(size)]
-        if piece:
-            chunks.append(" ".join(piece))
-    return chunks
-
-
 def build_index(files, chunk_size, overlap):
     if not files:
         return None, "Please upload at least one document first."
@@ -75,9 +57,7 @@ def ask(question, state, top_k, use_docs, flag_conflicts=False):
     if not state:
         return "Please upload documents and click 'Build knowledge base' first.", []
 
-    q_vec = embedder.encode([question], normalize_embeddings=True)[0] # retriever
-    scores = state["vectors"] @ q_vec  # cosine similarity (vectors are normalized)
-    top = np.argsort(-scores)[: int(top_k)]
+    top, scores = retrieve_dense(question, state["vectors"], embedder, int(top_k))
 
     rows = [[rank + 1, state["chunks"][i][0], round(float(scores[i]), 3), state["chunks"][i][1]]
             for rank, i in enumerate(top)]
