@@ -78,5 +78,13 @@
     "hit@1": 0.46153846153846156,
     "hit@3": 0.8461538461538461,
     "mrr": 0.6564102564102564
+  },
+  {
+    "timestamp": "2026-12-10T09:55:53.420231+00:00",
+    "config": "chunk-size=200,overlap=20,top-k=3,embedder=all-MiniLM-L6-v2,retriever=dense,llm=llama3.2:3b,prefix=off",
+    "questions": 13,
+    "hit@1": 0.46153846153846156,
+    "hit@3": 0.8461538461538461,
+    "mrr": 0.6564102564102564
   }
 ]
