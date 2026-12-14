@@ -2,7 +2,7 @@
 
 import os 
 
-EMBEDDER = "all-MiniLM-L6lv2"
+EMBEDDER = "all-MiniLM-L6-v2"
 CHUNK_SIZE = 200  # words; the winner in findings.md
 OVERLAP = 20
 TOP_K = 3
