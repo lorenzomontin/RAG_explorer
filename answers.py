@@ -128,6 +128,11 @@ def main():
     ap.add_argument("--overlap", type=int, default=OVERLAP)
     ap.add_argument("--top-k", type=int, default=TOP_K)
     ap.add_argument("--embedder", default=EMBEDDER)
+    ap.add_argument("--backend", choices=["ours", "langchain"], default="ours",
+                    help="which implementation retrieves the chunks")
+    ap.add_argument("--splitter", choices=["words", "recursive"], default="words",
+                    help="langchain only: our word chunks, or LangChain's character splitter "
+                         "(recursive ignores --chunk-size and --overlap)")
     ap.add_argument("--query-prefix", default="",
                     help="prepended to each question before embedding, e.g. "
                          "'Represent this sentence for searching relevant passages: ' for bge models")
@@ -140,18 +145,33 @@ def main():
     ap.add_argument("--json",
                     help="append this run's metrics to a JSON history file")
     args = ap.parse_args()
+    use_langchain = args.backend == "langchain"
+    if use_langchain and (args.retriever != "dense" or args.query_prefix):
+        ap.error("--backend langchain supports plain dense retrieval only")
+    if not use_langchain and args.splitter != "words":
+        ap.error("--splitter recursive needs --backend langchain")
 
     doc_paths = collect_documents(args.docs)
     eval_rows = load_eval(args.eval)
-    embedder = SentenceTransformer(args.embedder)
-    index = build_index(doc_paths, args.chunk_size, args.overlap, embedder)
+    if use_langchain:
+        # Imported here so the basic install works without LangChain.
+        from langchain_huggingface import HuggingFaceEmbeddings
+
+        from rag import langchain_backend
+        embeddings = HuggingFaceEmbeddings(model_name=args.embedder,
+                                           encode_kwargs={"normalize_embeddings": True})
+        index = langchain_backend.build_index(
+            doc_paths, args.chunk_size, args.overlap, embeddings, args.splitter)
+    else:
+        embedder = SentenceTransformer(args.embedder)
+        index = build_index(doc_paths, args.chunk_size, args.overlap, embedder)
     if index is None:
         sys.exit("No text could be extracted from the given documents.")
     chunks = index["chunks"]
     # Normalized copies of every chunk, for anchor matching.
     chunks_norm = [normalize(text) for _, text in chunks]
     print(f"Indexed {len(chunks)} chunks from {len(doc_paths)} document(s).")
-    print(f"Retriever: {args.retriever}.")
+    print(f"Retriever: {args.retriever}. Backend: {args.backend}, splitter: {args.splitter}.")
 
     scored, traps, out_rows, llm_unreachable = [], [], [], False
     for idx, row in enumerate(eval_rows, start=1):
@@ -167,7 +187,10 @@ def main():
         if not answerable:
             gold = []
 
-        order, _ = search(question, index, embedder, args.retriever, prefix=args.query_prefix)
+        if use_langchain:
+            order = langchain_backend.search(question, index)
+        else:
+            order, _ = search(question, index, embedder, args.retriever, prefix=args.query_prefix)
         rank = None
         if gold:
             rank = rank_of_gold(order, gold, chunks_norm)
@@ -227,6 +250,7 @@ def main():
             "config": (f"chunk-size={args.chunk_size},overlap={args.overlap},"
                        f"top-k={args.top_k},embedder={args.embedder},"
                        f"retriever={args.retriever},"
+                       f"backend={args.backend},splitter={args.splitter},"
                        f"llm={'off' if args.no_llm else args.llm},"
                        f"prefix={'on' if args.query_prefix else 'off'}"),
             **metrics,
