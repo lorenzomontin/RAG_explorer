@@ -1,21 +1,23 @@
 """RAG pipeline: index documents, search them, build the prompt."""
 from pathlib import Path
 
-from rag.chunking import chunk_text
-from rag.loading import read_file
+from rag.chunking import chunk_pages
+from rag.loading import read_pages
 from rag.retrieval import build_bm25, fuse_ranks, retrieve_bm25, retrieve_dense
 
 
 def build_index(paths, size, overlap, embedder):
     """Read, chunk and embed the documents. Returns None if there is no text."""
     chunks = []  # (source, text)
+    pages = []  # page numbers of each chunk, in the same order
     for path in paths:
-        for text in chunk_text(read_file(path), size, overlap):
+        for text, numbers in chunk_pages(read_pages(path), size, overlap):
             chunks.append((Path(path).name, text))
+            pages.append(numbers)
     if not chunks:
         return None
     vectors = embedder.encode([text for _, text in chunks], normalize_embeddings=True)
-    return {"chunks": chunks, "vectors": vectors, "bm25": build_bm25(chunks)}
+    return {"chunks": chunks, "pages": pages, "vectors": vectors, "bm25": build_bm25(chunks)}
 
 
 def search(question, index, embedder, retriever="dense", depth=10, prefix=""):

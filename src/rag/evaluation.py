@@ -76,3 +76,20 @@ def compute_metrics(ranks, top_k):
         f"hit@{top_k}": sum(r is not None and r <= top_k for r in ranks) / n,
         "mrr": sum(1 / r for r in ranks if r) / n,
     }
+
+
+# ---------- Page-based precision and recall ----------
+def parse_pages(text):
+    """Turn a pdf_pages cell such as '10;13' into {10, 13}."""
+    return {int(part) for part in text.split(";") if part.strip()}
+
+
+def precision_recall_at_k(order, chunk_pages, gold_pages, k):
+    """A chunk is relevant if it touches a gold page.
+
+    precision = relevant chunks in the top k / k
+    recall    = relevant chunks in the top k / all relevant chunks
+    """
+    relevant = {i for i, pages in enumerate(chunk_pages) if pages & gold_pages}
+    found = sum(i in relevant for i in order[:k])
+    return found / k, (found / len(relevant) if relevant else 0.0)

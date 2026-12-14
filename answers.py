@@ -43,7 +43,14 @@ import requests
 from sentence_transformers import SentenceTransformer
 
 from rag.config import CHUNK_SIZE, EMBEDDER, LLM_MODEL, OVERLAP, TOP_K
-from rag.evaluation import compute_metrics, extract_anchors, normalize, rank_of_gold
+from rag.evaluation import (
+    compute_metrics,
+    extract_anchors,
+    normalize,
+    parse_pages,
+    precision_recall_at_k,
+    rank_of_gold,
+)
 from rag.llm import call_llm
 from rag.pipeline import build_index, make_prompt, search
 
@@ -74,6 +81,12 @@ def print_metrics(scored, top_k):
     metrics = compute_metrics([r["rank"] for r in scored], top_k)
     print(f"\n=== Retrieval ({metrics['questions']} scored questions) ===")
     print(f"hit@1: {metrics['hit@1']:.0%}   hit@{top_k}: {metrics[f'hit@{top_k}']:.0%}   MRR: {metrics['mrr']:.3f}")
+    paged = [r for r in scored if "precision" in r]
+    if paged:
+        metrics[f"precision@{top_k}"] = sum(r["precision"] for r in paged) / len(paged)
+        metrics[f"recall@{top_k}"] = sum(r["recall"] for r in paged) / len(paged)
+        print(f"by page ({len(paged)} questions): precision@{top_k}: {metrics[f'precision@{top_k}']:.0%}   "
+              f"recall@{top_k}: {metrics[f'recall@{top_k}']:.0%}")
     by_type = defaultdict(list)
     for r in scored:
         by_type[r["type"]].append(r["rank"])
@@ -179,7 +192,12 @@ def main():
         if not answerable:
             traps.append(rid)
         elif gold:
-            scored.append({"type": qtype, "rank": rank})
+            result = {"type": qtype, "rank": rank}
+            gold_pages = parse_pages(row.get("pdf_pages") or "")
+            if gold_pages:
+                result["precision"], result["recall"] = precision_recall_at_k(
+                    order, index["pages"], gold_pages, args.top_k)
+            scored.append(result)
         else:
             print(f"  note: question {rid} not scored: no expected_snippet and "
                   "no anchors could be derived from ground_truth.")
