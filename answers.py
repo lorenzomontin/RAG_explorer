@@ -159,7 +159,7 @@ def main():
                     help="CSV: id,question,ground_truth[,type,answerable,expected_snippet,...]")
     ap.add_argument("--out", default="answers.csv",
                     help="output CSV with question, model answer, ground truth")
-    ap.add_argument("--chunk-size", type=int, default=150)
+    ap.add_argument("--chunk-size", type=int, default=200)
     ap.add_argument("--overlap", type=int, default=20)
     ap.add_argument("--top-k", type=int, default=3)
     ap.add_argument("--embedder", default="all-MiniLM-L6-v2")
