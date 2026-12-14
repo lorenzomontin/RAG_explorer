@@ -42,12 +42,11 @@ from pathlib import Path
 import requests
 from sentence_transformers import SentenceTransformer
 
-from rag.chunking import chunk_text
+from rag.config import CHUNK_SIZE, EMBEDDER, LLM_MODEL, OVERLAP, TOP_K
 from rag.evaluation import compute_metrics, extract_anchors, normalize, rank_of_gold
-from rag.loading import read_file
-from rag.retrieval import build_bm25, fuse_ranks, retrieve_bm25, retrieve_dense
+from rag.llm import call_llm
+from rag.pipeline import build_index, make_prompt, search
 
-OLLAMA_URL = "http://localhost:11434/api/chat"
 DOCUMENT_EXTENSIONS = {".pdf", ".txt", ".md"}
 
 
@@ -65,53 +64,6 @@ def collect_documents(items):
     if not paths:
         sys.exit("No PDF, TXT or MD documents found in the given paths.")
     return paths
-
-
-def build_index(paths, size, overlap, embedder):
-    chunks = []  # (source, text)
-    for p in paths:
-        for c in chunk_text(read_file(str(p)), size, overlap):
-            chunks.append((p.name, c))
-    if not chunks:
-        sys.exit("No text could be extracted from the given documents.")
-    vectors = embedder.encode([t for _, t in chunks], normalize_embeddings=True)
-    # Normalized copies of every chunk, for anchor matching.
-    chunks_norm = [normalize(t) for _, t in chunks]
-    return chunks, vectors, chunks_norm
-
-# ---------- Generation ----------
-def call_llm(prompt, model):
-    try:
-        r = requests.post(
-            OLLAMA_URL,
-            json={"model": model,
-                  "messages": [{"role": "user", "content": prompt}],
-                  "stream": False},
-            timeout=300,
-        )
-        r.raise_for_status()
-        return r.json()["message"]["content"]
-    except Exception:
-        return None
-
-
-def make_prompt(question, rows, flag_conflicts=False):
-    context = "\n\n".join(
-        f"[{rank + 1}] (source: {source}) {text}" for rank, (source, text) in enumerate(rows)
-    )
-        #"Answer the question using only the context below. "
-        #"If the context does not contain the answer, say you don't know.""
-    instructions = (
-        "Answer the question using only the context below. "
-        "Quote numbers exactly as they appear in the context, digit for digit. "
-        "If a specific fact is not stated in the context, say 'not stated in the context' for that fact. "
-        "Do not guess. If the context does not contain the answer at all, say you don't know."
-    )
-
-    if flag_conflicts:
-        instructions += (" If different sources give different answers, do not pick one "
-                         "silently: mention both answers and name the source of each.")
-    return f"{instructions}\n\nContext:\n{context}\n\nQuestion: {question}\nAnswer:"
 
 
 # ---------- Report ----------
@@ -159,14 +111,14 @@ def main():
                     help="CSV: id,question,ground_truth[,type,answerable,expected_snippet,...]")
     ap.add_argument("--out", default="answers.csv",
                     help="output CSV with question, model answer, ground truth")
-    ap.add_argument("--chunk-size", type=int, default=150)
-    ap.add_argument("--overlap", type=int, default=20)
-    ap.add_argument("--top-k", type=int, default=3)
-    ap.add_argument("--embedder", default="all-MiniLM-L6-v2")
+    ap.add_argument("--chunk-size", type=int, default=CHUNK_SIZE)
+    ap.add_argument("--overlap", type=int, default=OVERLAP)
+    ap.add_argument("--top-k", type=int, default=TOP_K)
+    ap.add_argument("--embedder", default=EMBEDDER)
     ap.add_argument("--query-prefix", default="",
                     help="prepended to each question before embedding, e.g. "
                          "'Represent this sentence for searching relevant passages: ' for bge models")
-    ap.add_argument("--llm", default="llama3.2:3b", help="Ollama model for answers")
+    ap.add_argument("--llm", default=LLM_MODEL, help="Ollama model for answers")
     ap.add_argument("--retriever", choices=["dense", "bm25", "hybrid"], default="dense",
                     help="dense: embeddings only; bm25: lexical only; "
                          "hybrid: both merged with reciprocal rank fusion")
@@ -179,20 +131,14 @@ def main():
     doc_paths = collect_documents(args.docs)
     eval_rows = load_eval(args.eval)
     embedder = SentenceTransformer(args.embedder)
-    chunks, vectors, chunks_norm = build_index(doc_paths, args.chunk_size, args.overlap, embedder)
+    index = build_index(doc_paths, args.chunk_size, args.overlap, embedder)
+    if index is None:
+        sys.exit("No text could be extracted from the given documents.")
+    chunks = index["chunks"]
+    # Normalized copies of every chunk, for anchor matching.
+    chunks_norm = [normalize(text) for _, text in chunks]
     print(f"Indexed {len(chunks)} chunks from {len(doc_paths)} document(s).")
-    bm25_index = build_bm25(chunks)
     print(f"Retriever: {args.retriever}.")
-
-    def get_order(question, depth=10):
-        """Ranked chunk indices for a question, by the chosen retriever."""
-        dense, _ = retrieve_dense(question, vectors, embedder, depth, args.query_prefix)
-        if args.retriever == "dense":
-            return list(dense)
-        lexical = retrieve_bm25(question, bm25_index, depth)
-        if args.retriever == "bm25":
-            return list(lexical)
-        return fuse_ranks(dense, lexical, depth)
 
     scored, traps, out_rows, llm_unreachable = [], [], [], False
     for idx, row in enumerate(eval_rows, start=1):
@@ -208,7 +154,7 @@ def main():
         if not answerable:
             gold = []
 
-        order = get_order(question)
+        order, _ = search(question, index, embedder, args.retriever, prefix=args.query_prefix)
         rank = None
         if gold:
             rank = rank_of_gold(order, gold, chunks_norm)
@@ -216,12 +162,11 @@ def main():
         model_answer = ""
         if not args.no_llm:
             context_rows = [chunks[i] for i in order[:args.top_k]]
-            answer = call_llm(make_prompt(question, context_rows), args.llm)
-            if answer is None:
+            try:
+                model_answer = call_llm(make_prompt(question, context_rows), args.llm)
+            except requests.exceptions.RequestException:
                 llm_unreachable = True
                 model_answer = "(Ollama unreachable: run `ollama serve`, or use --no-llm)"
-            else:
-                model_answer = answer
 
         out_rows.append({
             "id": rid, "question": question, "type": qtype,

@@ -7,42 +7,30 @@ Everything runs locally: embeddings via sentence-transformers, answers via Ollam
 import requests
 import gradio as gr
 from sentence_transformers import SentenceTransformer
-from rag.chunking import chunk_text
-from rag.loading import read_file
-from rag.retrieval import retrieve_dense
 
-OLLAMA_URL = "http://localhost:11434/api/chat"
-LLM_MODEL = "llama3.2:3b"  # change here if you pulled a different model
+from rag import pipeline
+from rag.config import CHUNK_SIZE, EMBEDDER, OVERLAP, TOP_K
+from rag.llm import call_llm
 
-embedder = SentenceTransformer("all-MiniLM-L6-v2")
+embedder = SentenceTransformer(EMBEDDER)
+
 
 # ---------- Offline part: build the knowledge base ----------
 def build_index(files, chunk_size, overlap):
     if not files:
         return None, "Please upload at least one document first."
-    chunks = []  # (source, text)
-    for f in files:
-        path = getattr(f, "name", f)
-        name = path.replace("\\", "/").split("/")[-1]
-        for c in chunk_text(read_file(path), chunk_size, overlap):
-            chunks.append((name, c))
-    if not chunks:
+    paths = [getattr(f, "name", f) for f in files]
+    index = pipeline.build_index(paths, chunk_size, overlap, embedder)
+    if index is None:
         return None, "No text could be extracted from the uploaded files."
-    vectors = embedder.encode([c for _, c in chunks], normalize_embeddings=True)
-    state = {"chunks": chunks, "vectors": vectors}
-    return state, f"Knowledge base ready: {len(chunks)} chunks from {len(files)} document(s)."
+    return index, f"Knowledge base ready: {len(index['chunks'])} chunks from {len(files)} document(s)."
 
 
 # ---------- Online part: retrieve and generate ----------
-def call_llm(prompt):
+def generate(prompt):
+    """Call the model and turn failures into a message the user can read."""
     try:
-        r = requests.post(
-            OLLAMA_URL,
-            json={"model": LLM_MODEL, "messages": [{"role": "user", "content": prompt}], "stream": False},
-            timeout=300,
-        )
-        r.raise_for_status()
-        return r.json()["message"]["content"]
+        return call_llm(prompt)
     except requests.exceptions.ConnectionError:
         return "Could not reach Ollama. Is it running? (Start the Ollama app or run `ollama serve`.)"
     except Exception as e:
@@ -53,26 +41,16 @@ def ask(question, state, top_k, use_docs, flag_conflicts=False):
     if not question.strip():
         return "Please type a question.", []
     if not use_docs:
-        return call_llm(question), []
+        return generate(question), []
     if not state:
         return "Please upload documents and click 'Build knowledge base' first.", []
 
-    top, scores = retrieve_dense(question, state["vectors"], embedder, int(top_k))
-
-    rows = [[rank + 1, state["chunks"][i][0], round(float(scores[i]), 3), state["chunks"][i][1]]
-            for rank, i in enumerate(top)]
-    context = "\n\n".join(f"[{r[0]}] (source: {r[1]}) {r[3]}" for r in rows) # prompt construnction 
-    instructions = (
-        "Answer the question using only the context below. "
-        "If the context does not contain the answer, say you don't know."
-    )
-    if flag_conflicts:
-        instructions += (
-            " If different sources give different answers, do not pick one silently: "
-            "mention both answers and name the source of each."
-        )
-    prompt = f"{instructions}\n\nContext:\n{context}\n\nQuestion: {question}\nAnswer:" # prompt generation
-    return call_llm(prompt), rows
+    order, scores = pipeline.search(question, state, embedder)
+    top = order[: int(top_k)]
+    chunks = [state["chunks"][i] for i in top]
+    rows = [[rank, state["chunks"][i][0], round(float(scores[i]), 3), state["chunks"][i][1]]
+            for rank, i in enumerate(top, start=1)]
+    return generate(pipeline.make_prompt(question, chunks, flag_conflicts)), rows
 
 
 def ask_and_show(question, state, top_k, use_docs, flag_conflicts):
@@ -93,9 +71,9 @@ with gr.Blocks(title="RAG Explorer") as demo:
             files = gr.File(label="1. Upload documents (PDF, TXT, MD)", file_count="multiple",
                             file_types=[".pdf", ".txt", ".md"])
             with gr.Accordion("Advanced settings", open=False):
-                chunk_size = gr.Slider(50, 500, value=150, step=10, label="Chunk size (words) - rebuild after changing")
-                overlap = gr.Slider(0, 100, value=20, step=5, label="Chunk overlap (words) - rebuild after changing")
-                top_k = gr.Slider(1, 10, value=3, step=1, label="Chunks to retrieve (top-k)")
+                chunk_size = gr.Slider(50, 500, value=CHUNK_SIZE, step=10, label="Chunk size (words) - rebuild after changing")
+                overlap = gr.Slider(0, 100, value=OVERLAP, step=5, label="Chunk overlap (words) - rebuild after changing")
+                top_k = gr.Slider(1, 10, value=TOP_K, step=1, label="Chunks to retrieve (top-k)")
                 flag_conflicts = gr.Checkbox(value=False, label="Ask the model to point out conflicting sources")
             build_btn = gr.Button("2. Build knowledge base")
             status = gr.Textbox(label="Status", interactive=False)
