@@ -15,5 +15,6 @@ COPY app.py ./
 ENV PYTHONPATH=/app/src
 # Listen outside the container, not only on its own localhost
 ENV GRADIO_SERVER_NAME=0.0.0.0
+ENV PYTHONUNBUFFERED=1
 EXPOSE 7860
 CMD ["python", "app.py"]

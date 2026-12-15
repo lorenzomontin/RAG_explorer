@@ -1,0 +1,20 @@
+services:
+  ollama:
+    image: ollama/ollama
+    volumes:
+      - ollama_models:/root/.ollama
+
+  app:
+    build: .
+    ports:
+      - "7860:7860"
+    environment:
+      OLLAMA_URL: http://ollama:11434/api/chat
+    volumes:
+      - hf_cache:/root/.cache/huggingface
+    depends_on:
+      - ollama
+
+volumes:
+  ollama_models:
+  hf_cache:
