@@ -86,5 +86,95 @@
     "hit@1": 0.46153846153846156,
     "hit@3": 0.8461538461538461,
     "mrr": 0.6564102564102564
+  },
+  {
+    "timestamp": "2026-12-16T09:43:03.220012+00:00",
+    "config": "chunk-size=200,overlap=20,top-k=3,embedder=all-MiniLM-L6-v2,retriever=dense,backend=ours,splitter=words,llm=off,prefix=off",
+    "questions": 13,
+    "hit@1": 0.5384615384615384,
+    "hit@3": 1.0,
+    "mrr": 0.7435897435897435,
+    "precision@3": 0.28205128205128205,
+    "recall@3": 0.2379120879120879
+  },
+  {
+    "timestamp": "2026-12-16T09:43:17.497910+00:00",
+    "config": "chunk-size=200,overlap=20,top-k=3,embedder=all-MiniLM-L6-v2,retriever=bm25,backend=ours,splitter=words,llm=off,prefix=off",
+    "questions": 13,
+    "hit@1": 0.5384615384615384,
+    "hit@3": 0.7692307692307693,
+    "mrr": 0.6641025641025641,
+    "precision@3": 0.48717948717948717,
+    "recall@3": 0.37463369963369964
+  },
+  {
+    "timestamp": "2026-12-16T09:43:31.031658+00:00",
+    "config": "chunk-size=200,overlap=20,top-k=3,embedder=all-MiniLM-L6-v2,retriever=hybrid,backend=ours,splitter=words,llm=off,prefix=off",
+    "questions": 13,
+    "hit@1": 0.7692307692307693,
+    "hit@3": 0.9230769230769231,
+    "mrr": 0.8653846153846154,
+    "precision@3": 0.3589743589743589,
+    "recall@3": 0.27390109890109887
+  },
+  {
+    "timestamp": "2026-12-16T09:53:26.821115+00:00",
+    "config": "chunk-size=100,overlap=20,top-k=3,embedder=all-MiniLM-L6-v2,retriever=dense,backend=ours,splitter=words,llm=off,prefix=off",
+    "questions": 13,
+    "hit@1": 0.5384615384615384,
+    "hit@3": 0.8461538461538461,
+    "mrr": 0.7307692307692307,
+    "precision@3": 0.43589743589743585,
+    "recall@3": 0.2029817404817405
+  },
+  {
+    "timestamp": "2026-12-16T09:53:45.217613+00:00",
+    "config": "chunk-size=150,overlap=20,top-k=3,embedder=all-MiniLM-L6-v2,retriever=dense,backend=ours,splitter=words,llm=off,prefix=off",
+    "questions": 13,
+    "hit@1": 0.46153846153846156,
+    "hit@3": 0.7692307692307693,
+    "mrr": 0.6431623931623931,
+    "precision@3": 0.41025641025641024,
+    "recall@3": 0.2621794871794872
+  },
+  {
+    "timestamp": "2026-12-16T09:54:00.425537+00:00",
+    "config": "chunk-size=200,overlap=0,top-k=3,embedder=all-MiniLM-L6-v2,retriever=dense,backend=ours,splitter=words,llm=off,prefix=off",
+    "questions": 13,
+    "hit@1": 0.38461538461538464,
+    "hit@3": 0.6923076923076923,
+    "mrr": 0.579059829059829,
+    "precision@3": 0.41025641025641024,
+    "recall@3": 0.3974358974358974
+  },
+  {
+    "timestamp": "2026-12-16T09:54:16.305408+00:00",
+    "config": "chunk-size=200,overlap=50,top-k=3,embedder=all-MiniLM-L6-v2,retriever=dense,backend=ours,splitter=words,llm=off,prefix=off",
+    "questions": 13,
+    "hit@1": 0.46153846153846156,
+    "hit@3": 0.8461538461538461,
+    "mrr": 0.6649572649572649,
+    "precision@3": 0.3333333333333333,
+    "recall@3": 0.26794871794871794
+  },
+  {
+    "timestamp": "2026-12-16T09:55:30.395624+00:00",
+    "config": "chunk-size=200,overlap=20,top-k=3,embedder=thenlper/gte-small,retriever=dense,backend=ours,splitter=words,llm=off,prefix=off",
+    "questions": 13,
+    "hit@1": 0.5384615384615384,
+    "hit@3": 0.6923076923076923,
+    "mrr": 0.6371794871794871,
+    "precision@3": 0.23076923076923078,
+    "recall@3": 0.22307692307692306
+  },
+  {
+    "timestamp": "2026-12-16T09:55:56.271938+00:00",
+    "config": "chunk-size=200,overlap=20,top-k=3,embedder=BAAI/bge-small-en-v1.5,retriever=dense,backend=ours,splitter=words,llm=off,prefix=on",
+    "questions": 13,
+    "hit@1": 0.46153846153846156,
+    "hit@3": 0.6923076923076923,
+    "mrr": 0.591025641025641,
+    "precision@3": 0.3076923076923077,
+    "recall@3": 0.24001831501831503
   }
 ]
