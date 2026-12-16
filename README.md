@@ -84,13 +84,13 @@ A chunk counts as a hit when it contains at least half of the distinctive words 
 
 Chunk size 200 words, overlap 20, top-k 3, `all-MiniLM-L6-v2`, 13 answerable questions.
 
-| Retriever | hit@1 | hit@3 | MRR |
-|---|---|---|---|
-| Dense | 54% | 85% | 0.695 |
-| BM25 | 54% | 69% | 0.626 |
-| Hybrid (dense + BM25) | 77% | 85% | 0.827 |
+| Retriever | hit@1 | hit@3 | MRR | precision@3 (pages) | recall@3 (pages) |
+|---|---|---|---|---|---|
+| Dense | 54% | 100% | 0.744 | 28% | 24% |
+| BM25 | 54% | 77% | 0.664 | 49% | 37% |
+| Hybrid (dense + BM25) | 77% | 92% | 0.865 | 36% | 27% |
 
-> **Pending re-run:** these numbers were produced before the anchor-extraction fix, and they do not appear in `results.json`. Re-run dense, BM25 and hybrid on the thesis PDF (commands above) and update this table from the logged output.
+Measured after the anchor-extraction fix; each run is logged in `results.json` (entries dated before 2026-12-16 come from the earlier evaluator). Hybrid puts the right chunk first more often (hit@1 77% against 54%), but dense never missed the right chunk in its top 3, while hybrid and BM25 missed the one `comparison` question. The page-based metrics use a different definition of relevance (a chunk is relevant if it touches a gold page), so they do not rank the retrievers the same way; with 13 questions, treat the differences as hints.
 
 With 13 questions, one question is worth about 8 percentage points. Treat these as promising, not proven.
 
@@ -98,7 +98,7 @@ More experiments (chunk size, overlap, other embedding models, manual grading of
 
 **Known weak spots**
 
-- Questions whose answer is spread over distant pages (`multi_hop`) are still found only about half the time.
+- Multi-hop and paraphrase questions are found in the top 3 but often not first (dense MRR 0.417 on `multi_hop`), and BM25 and hybrid miss the single `comparison` question.
 - The 3B model sometimes misreads numbers or says it does not know even when the right chunk was retrieved. Retrieval is no longer the main bottleneck, generation is.
 
 ## Project layout
