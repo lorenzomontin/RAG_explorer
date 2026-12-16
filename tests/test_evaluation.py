@@ -46,3 +46,7 @@ def test_gold_is_found_mid_sentence_despite_final_punctuation():
     chunks = [normalize("The final sample has 77,863 articles, published in 2016, in total")]
     gold = extract_anchors("77,863 articles in the final sample, published in 2016.")
     assert rank_of_gold([0], gold, chunks) == 1
+
+
+def test_superscripts_in_the_ground_truth_become_digits():
+    assert "r2" in extract_anchors("The R² was 0.532") and "r" not in extract_anchors("The R² was 0.532")

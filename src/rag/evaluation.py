@@ -25,12 +25,17 @@ SUPERSCRIPTS = {"²": "2", "³": "3", "¹": "1", "⁰": "0"}
 
 
 # ---------- Gold matching ----------
+def replace_superscripts(text):
+    """'R²' -> 'R2'. Must run before tokenizing, or the regex cuts 'R²' down to 'R'."""
+    for sup, digit in SUPERSCRIPTS.items():
+        text = text.replace(sup, digit)
+    return text
+
+
 def normalize(text):
     """Lowercase, superscripts to digits, drop thousands separators:
     '93,239' then matches '93239'-style text and 'R²' matches 'R2'."""
-    for sup, digit in SUPERSCRIPTS.items():
-        text = text.replace(sup, digit)
-    return text.lower().replace(",", "")
+    return replace_superscripts(text).lower().replace(",", "")
 
 
 def extract_anchors(ground_truth):
@@ -40,7 +45,7 @@ def extract_anchors(ground_truth):
     # Commas are allowed inside a token so '93,239' stays one number; trailing
     # punctuation is stripped so 'sample.' and '2016.' (end of sentence) match
     # the same words in the middle of a chunk.
-    for tok in re.findall(r"[A-Za-z0-9][A-Za-z0-9'+%./,-]*", ground_truth):
+    for tok in re.findall(r"[A-Za-z0-9][A-Za-z0-9'+%./,-]*", replace_superscripts(ground_truth)):
         tok = tok.rstrip(".,'-/")
         low = tok.lower()
         if low in STOPWORDS:

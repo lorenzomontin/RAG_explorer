@@ -90,6 +90,8 @@ Chunk size 200 words, overlap 20, top-k 3, `all-MiniLM-L6-v2`, 13 answerable que
 | BM25 | 54% | 69% | 0.626 |
 | Hybrid (dense + BM25) | 77% | 85% | 0.827 |
 
+> **Pending re-run:** these numbers were produced before the anchor-extraction fix, and they do not appear in `results.json`. Re-run dense, BM25 and hybrid on the thesis PDF (commands above) and update this table from the logged output.
+
 With 13 questions, one question is worth about 8 percentage points. Treat these as promising, not proven.
 
 More experiments (chunk size, overlap, other embedding models, manual grading of generated answers) are in [findings.md](findings.md).

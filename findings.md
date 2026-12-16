@@ -2,6 +2,8 @@
 
 Experiment log for the first RAG project (Montin thesis Q&A). Pipeline: pypdf extraction → word chunking → SentenceTransformer dense retrieval (cosine) → llama3.2:3b via Ollama. Eval: 15 hand-written questions with ground-truth answers (13 answerable, 2 unanswerable traps), scored by hit@1, hit@3, MRR using keyword anchors derived from ground truth.
 
+> The hit rates below were measured before the anchor-extraction fix (numbers such as `93,239` were split and trailing dots broke matches), so they under-count hits. Re-run before quoting them.
+
 ## Winner configuration
 
 ```
