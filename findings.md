@@ -63,9 +63,10 @@ Retrieval reached 84.6% hit@3, but only 4 of 13 answerable questions got a fully
 
 ## Next steps
 
-1. **Generation fixes first** (highest value now): prompt instruction to quote exact figures and say "not stated" per-fact rather than per-answer; evaluate llama3.2:8b or qwen2.5:7b for numeric fidelity.
-2. **BM25 + reciprocal rank fusion**: last retrieval rung, targeting multi_hop and paraphrase types.
-3. **LangChain port** with this eval set as the acceptance test: the port must reproduce hit@3 ≈ 84.6% before anything is built on top of it.
+1. **Generation fixes first** (highest value now): prompt instruction to quote exact figures and say "not stated" per-fact rather than per-answer; evaluate llama3.1:8b or qwen2.5:7b for numeric fidelity.
+2. ~~BM25 + reciprocal rank fusion~~ (done, see README results table).
+3. ~~LangChain port~~ (done: `--backend langchain`); it must reproduce the dense numbers on this eval set.
+4. **Re-run every row of the ladder** after the anchor-matching fix (see git log): earlier numbers under-counted hits.
 
 ## Reproduce
 

@@ -17,7 +17,7 @@ STOPWORDS = {
     "three", "four", "five", "using", "used", "use", "based", "data",
     "dataset", "datasets", "model", "models", "thesis", "article",
     "articles", "results", "result", "value", "values", "table", "section",
-    "chapter", "test", "training", "validation", "the",
+    "chapter", "test", "training", "validation",
 }
 
 # Superscripts to plain digits, so 'R²' in the PDF matches 'R2' in the answer.
@@ -37,7 +37,11 @@ def extract_anchors(ground_truth):
     """Distinctive tokens of the expected answer: numbers, percentages,
     capitalized terms, and long words that are not stopwords."""
     anchors = set()
-    for tok in re.findall(r"[A-Za-z0-9][A-Za-z0-9'+%./-]*", ground_truth):
+    # Commas are allowed inside a token so '93,239' stays one number; trailing
+    # punctuation is stripped so 'sample.' and '2016.' (end of sentence) match
+    # the same words in the middle of a chunk.
+    for tok in re.findall(r"[A-Za-z0-9][A-Za-z0-9'+%./,-]*", ground_truth):
+        tok = tok.rstrip(".,'-/")
         low = tok.lower()
         if low in STOPWORDS:
             continue
