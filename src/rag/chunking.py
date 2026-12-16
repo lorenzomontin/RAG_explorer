@@ -3,7 +3,12 @@ def chunk_text(text,size,overlap):
     words = text.split()
     size = int(size)
     step = max(size - int(overlap),1)
-    return [" ".join(words[i:i + size]) for i in range(0, len(words), step)]
+    chunks = []
+    for i in range(0, len(words), step):
+        chunks.append(" ".join(words[i:i + size]))
+        if i + size >= len(words):
+            break  # the next chunk would lie entirely inside this one
+    return chunks
 
 
 def chunk_pages(pages, size, overlap):

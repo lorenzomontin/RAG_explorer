@@ -9,7 +9,7 @@ import gradio as gr
 from sentence_transformers import SentenceTransformer
 
 from rag import pipeline
-from rag.config import CHUNK_SIZE, EMBEDDER, OVERLAP, TOP_K
+from rag.config import CHUNK_SIZE, EMBEDDER, OVERLAP, RETRIEVER, TOP_K
 from rag.llm import call_llm
 
 embedder = SentenceTransformer(EMBEDDER)
@@ -45,7 +45,7 @@ def ask(question, state, top_k, use_docs, flag_conflicts=False):
     if not state:
         return "Please upload documents and click 'Build knowledge base' first.", []
 
-    order, scores = pipeline.search(question, state, embedder)
+    order, scores = pipeline.search(question, state, embedder, retriever=RETRIEVER)
     top = order[: int(top_k)]
     chunks = [state["chunks"][i] for i in top]
     rows = [[rank, state["chunks"][i][0], round(float(scores[i]), 3), state["chunks"][i][1]]
@@ -84,7 +84,7 @@ with gr.Blocks(title="RAG Explorer") as demo:
             answer = gr.Textbox(label="Answer", lines=8, interactive=False)
 
     gr.Markdown("### Retrieved chunks (what the model was given)")
-    table = gr.Dataframe(headers=["Rank", "Source", "Similarity", "Chunk text"],
+    table = gr.Dataframe(headers=["Rank", "Source", "Cosine similarity", "Chunk text"],
                          wrap=True, interactive=False)
 
     build_btn.click(build_index, [files, chunk_size, overlap], [state, status])

@@ -42,7 +42,8 @@ def build_bm25(chunks):
 
 
 def retrieve_bm25(question, bm25_index, k):
-    """Indices of the k chunks with the highest BM25 score for the question.
+    """Indices of up to k chunks with the highest BM25 score for the question
+    (fewer, or none, if few chunks share a word with it).
     BM25 rewards exact term matches, especially rare ones: '77,863',
     'CatBoost', 'langdetect'. It cannot bridge vocabulary differences, which
     is exactly what the dense retriever is good at."""
@@ -58,7 +59,9 @@ def retrieve_bm25(question, bm25_index, k):
             score += idf[term] * tf * (BM25_K1 + 1) / (
                 tf + BM25_K1 * (1 - BM25_B + BM25_B * dl / avgdl))
         scores.append(score)
-    return np.argsort(-np.array(scores))[:k]
+    scores = np.array(scores)
+    best = np.argsort(-scores)[:k]
+    return best[scores[best] > 0]  # a zero score means no shared word: not a result
 
 
 def fuse_ranks(dense_order, bm25_order, k, rrf_k=60):

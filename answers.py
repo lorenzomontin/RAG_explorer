@@ -1,7 +1,6 @@
 """End-to-end evaluation: retrieval metrics AND generated answers, one run.
 
-evaluate.py measures retrieval only and expects an `expected_snippet` column.
-This script reads the richer eval format directly:
+This script reads the eval format directly:
 
     id,question,ground_truth,pdf_pages,section,type,answerable
 

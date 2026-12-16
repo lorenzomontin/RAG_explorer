@@ -26,3 +26,14 @@ def test_bm25_prefers_the_chunk_with_the_rare_word():
 
 def test_fusion_rewards_chunks_that_both_retrievers_like():
     assert fuse_ranks([1, 2, 3], [2, 4, 1], k=2) == [2, 1]
+
+
+def test_bm25_returns_nothing_when_no_word_matches():
+    chunks = [("a.txt", "the model was trained"), ("a.txt", "the data was split")]
+    assert len(retrieve_bm25("zebra", build_bm25(chunks), k=3)) == 0
+
+
+def test_bm25_returns_only_chunks_that_share_a_word():
+    chunks = [("a.txt", "alpha beta"), ("a.txt", "gamma delta"), ("a.txt", "alpha gamma")]
+    top = retrieve_bm25("alpha", build_bm25(chunks), k=3)
+    assert set(top) == {0, 2}
