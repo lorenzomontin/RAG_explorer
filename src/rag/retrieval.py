@@ -1,4 +1,5 @@
 """Retrieval: dense (cosine), BM25 (keywords) and rank fusion."""
+
 import math
 import re
 from collections import defaultdict
@@ -8,7 +9,6 @@ import numpy as np
 
 def retrieve_dense(question, vectors, embedder, k, prefix=""):
     """Return (indices of the k most similar chunks, similarity of every chunk).
-
     `vectors` must be normalized, so a dot product equals cosine similarity.
     `prefix` is added to the question only (some models, such as bge, expect it).
     """
@@ -18,8 +18,8 @@ def retrieve_dense(question, vectors, embedder, k, prefix=""):
 
 
 # ---------- BM25 (lexical) retrieval ----------
-BM25_K1 = 1.5   # term-frequency saturation: the 10th repetition adds little
-BM25_B = 0.75   # length normalization: long chunks don't win by being long
+BM25_K1 = 1.5  # term-frequency saturation: the 10th repetition adds little
+BM25_B = 0.75  # length normalization: long chunks don't win by being long
 
 
 def bm25_tokenize(text):
@@ -56,8 +56,12 @@ def retrieve_bm25(question, bm25_index, k):
             if term not in idf:
                 continue
             tf = tokens.count(term)
-            score += idf[term] * tf * (BM25_K1 + 1) / (
-                tf + BM25_K1 * (1 - BM25_B + BM25_B * dl / avgdl))
+            score += (
+                idf[term]
+                * tf
+                * (BM25_K1 + 1)
+                / (tf + BM25_K1 * (1 - BM25_B + BM25_B * dl / avgdl))
+            )
         scores.append(score)
     scores = np.array(scores)
     best = np.argsort(-scores)[:k]

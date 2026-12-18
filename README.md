@@ -94,7 +94,7 @@ Measured after the anchor-extraction fix; each run is logged in `results.json` (
 
 With 13 questions, one question is worth about 8 percentage points. Treat these as promising, not proven.
 
-More experiments (chunk size, overlap, other embedding models, manual grading of generated answers) are in [findings.md](findings.md).
+Every evaluation run (chunk size, overlap, embedder, retriever and its metrics) is logged in `results.json`.
 
 **Known weak spots**
 
